@@ -1,4 +1,8 @@
 {
+  "0.1.2": {
+    "en": "New: battery voltage and current. Release control now always returns to self-use. SOC limits follow SAJ's protocol (min 5–100 %, max 20–100 %).",
+    "sv": "Nytt: batterispänning och batteriström. Släpp kontrollen återgår nu alltid till egenförbrukning. SOC-gränserna följer SAJ:s protokoll (min 5–100 %, max 20–100 %)."
+  },
   "0.1.1": {
     "en": "Clearer connection error messages with troubleshooting hints. Added links to the community thread.",
     "sv": "Tydligare felmeddelanden vid anslutningsproblem, med felsökningstips. Länkar till community-tråden."

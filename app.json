@@ -1,6 +1,6 @@
 {
   "id": "com.saj.hs3",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "compatibility": ">=12.0.0",
   "sdk": 3,
   "platforms": [
@@ -200,6 +200,8 @@
         "saj_app_mode",
         "saj_soc_min",
         "saj_soc_max",
+        "measure_voltage",
+        "measure_current",
         "measure_temperature",
         "measure_temperature.inverter",
         "meter_power.charged",
@@ -257,6 +259,20 @@
             "en": "Inverter fault",
             "sv": "Växelriktarfel"
           }
+        },
+        "measure_voltage": {
+          "title": {
+            "en": "Battery voltage",
+            "sv": "Batterispänning"
+          },
+          "decimals": 1
+        },
+        "measure_current": {
+          "title": {
+            "en": "Battery current (+ charging / − discharging)",
+            "sv": "Batteriström (+ laddar / − laddar ur)"
+          },
+          "decimals": 2
         }
       },
       "pair": [
@@ -711,8 +727,8 @@
           "sv": "Släpp kontrollen"
         },
         "hint": {
-          "en": "Leaves passive mode and restores the previous operating mode (self-use if unknown).",
-          "sv": "Lämnar passivt läge och återställer föregående driftläge (egenförbrukning om okänt)."
+          "en": "Leaves passive mode, resets the grid limits to 100 % and sets the operating mode to self-use.",
+          "sv": "Lämnar passivt läge, återställer nätgränserna till 100 % och sätter driftläget till egenförbrukning."
         },
         "args": [
           {
@@ -793,7 +809,7 @@
           {
             "name": "min_soc",
             "type": "number",
-            "min": 0,
+            "min": 5,
             "max": 100,
             "step": 1,
             "title": {
@@ -808,7 +824,7 @@
           {
             "name": "max_soc",
             "type": "number",
-            "min": 0,
+            "min": 20,
             "max": 100,
             "step": 1,
             "title": {

@@ -21,6 +21,7 @@ class SajHs3Device extends Device {
     this._lastAppMode = null;
     this._energyBlockOk = true;
 
+    await this._migrateCapabilities();
     await this._syncOptionalCapabilities(this.getSettings());
     this._createClient();
     this._startPolling();
@@ -79,6 +80,12 @@ class SajHs3Device extends Device {
     if (this._client) this._client.close();
   }
 
+  async _migrateCapabilities() {
+    for (const cap of ['measure_voltage', 'measure_current']) {
+      if (!this.hasCapability(cap)) await this.addCapability(cap).catch(this.error);
+    }
+  }
+
   async _syncOptionalCapabilities(settings) {
     const want = !!settings.show_grid_meter;
     const has = this.hasCapability('measure_power.grid');
@@ -96,12 +103,25 @@ class SajHs3Device extends Device {
     return regs;
   }
 
+  async _readBattery() {
+    if (this._batteryBlockFull !== false) {
+      try {
+        return SAJ.decodeBattery(await this._read('battery'));
+      } catch (err) {
+        if (err.code !== 'MODBUS_EXCEPTION') throw err;
+        this.error('Extended battery block rejected, falling back to 0x406E:', err.message);
+        this._batteryBlockFull = false;
+      }
+    }
+    return SAJ.decodeBattery(await this._read('batteryLegacy'));
+  }
+
   async poll() {
     if (this._polling) return;
     this._polling = true;
     try {
       const rt = SAJ.decodeRealtime(await this._read('realtime'));
-      const bat = SAJ.decodeBattery(await this._read('battery'));
+      const bat = await this._readBattery();
       const flow = SAJ.decodeFlow(await this._read('flow'));
       const cfg = SAJ.decodeConfig(await this._read('config'));
 
@@ -163,6 +183,8 @@ class SajHs3Device extends Device {
       set('measure_power', batteryPower),
       set('saj_battery_state', state),
       set('measure_temperature', bat.batteryTemp),
+      set('measure_voltage', bat.batteryVoltage),
+      bat.batteryCurrentRaw != null && set('measure_current', -bat.batteryCurrentRaw),
       set('measure_temperature.inverter', rt.inverterTemp),
       set('saj_app_mode', cfg.appMode),
       set('saj_soc_min', cfg.minSocOnGrid),
@@ -233,12 +255,6 @@ class SajHs3Device extends Device {
     return SAJ.decodeConfig(await this._read('config'));
   }
 
-  async _rememberModeBeforePassive(cfg) {
-    if (cfg.appModeRaw !== SAJ.APP_MODE_VALUES.passive) {
-      await this.setStoreValue('appModeBeforePassive', cfg.appModeRaw);
-    }
-  }
-
   async _restoreGridLimits() {
     // Släpp nätgränserna till max så att de inte stryper Tibber eller andra lägen efteråt.
     await this._write(SAJ.REG.PASSIVE_GRID_CHARGE, GRID_LIMIT_MAX);
@@ -250,7 +266,6 @@ class SajHs3Device extends Device {
     const permille = this._wattsToPermille(watts);
     await this._withConnection(async () => {
       const cfg = await this._readConfig();
-      await this._rememberModeBeforePassive(cfg);
       // Batteri- och nätgräns sätts båda; nätgränsen (0x3637) antas styra laddning från nätet.
       await this._write(SAJ.REG.PASSIVE_BAT_CHARGE, permille);
       await this._write(SAJ.REG.PASSIVE_GRID_CHARGE, permille);
@@ -268,7 +283,6 @@ class SajHs3Device extends Device {
     const permille = this._wattsToPermille(watts);
     await this._withConnection(async () => {
       const cfg = await this._readConfig();
-      await this._rememberModeBeforePassive(cfg);
       // Verifierat: urladdningseffekten begränsas av nätgränsen 0x3638, inte bara batterigränsen.
       await this._write(SAJ.REG.PASSIVE_BAT_DISCHARGE, permille);
       await this._write(SAJ.REG.PASSIVE_GRID_DISCHARGE, permille);
@@ -285,7 +299,6 @@ class SajHs3Device extends Device {
     this._assertWritable();
     await this._withConnection(async () => {
       const cfg = await this._readConfig();
-      await this._rememberModeBeforePassive(cfg);
       if (cfg.appModeRaw !== SAJ.APP_MODE_VALUES.passive) await this._write(SAJ.REG.APP_MODE, SAJ.APP_MODE_VALUES.passive);
       await this._write(SAJ.REG.PASSIVE_ENABLE, 0);
       await this._restoreGridLimits();
@@ -297,11 +310,10 @@ class SajHs3Device extends Device {
   }
 
   async releaseControl() {
+    // Lämnar alltid passivt läge till Egenförbrukning (0), som upstream 3.1.4 (#208).
+    // Att återställa ett "ihågkommet" läge kunde väcka gamla scheman, t.ex. Tibbers ToU-läge.
     this._assertWritable();
-    const stored = this.getStoreValue('appModeBeforePassive');
-    const target = Number.isInteger(stored) && stored !== SAJ.APP_MODE_VALUES.passive
-      ? stored
-      : SAJ.APP_MODE_VALUES.self_use;
+    const target = SAJ.APP_MODE_VALUES.self_use;
     await this._withConnection(async () => {
       await this._write(SAJ.REG.PASSIVE_ENABLE, 0);
       await this._restoreGridLimits();
@@ -310,8 +322,7 @@ class SajHs3Device extends Device {
         appModeRaw: target, passiveGridChargePermille: GRID_LIMIT_MAX, passiveGridDischargePermille: GRID_LIMIT_MAX,
       });
     });
-    await this.unsetStoreValue('appModeBeforePassive');
-    this.log(`Släppte kontrollen, app-läge = ${SAJ.APP_MODES[target]}`);
+    this.log('Released control, operating mode = self_use');
   }
 
   async setAppMode(mode) {
@@ -319,7 +330,6 @@ class SajHs3Device extends Device {
     const value = SAJ.APP_MODE_VALUES[mode];
     if (value === undefined) throw new Error(this.homey.__('errors.unknown_mode', { mode }));
     await this._withConnection(async () => {
-      if (value === SAJ.APP_MODE_VALUES.passive) await this._rememberModeBeforePassive(await this._readConfig());
       await this._write(SAJ.REG.APP_MODE, value);
       await this._verify({ appModeRaw: value });
     });
@@ -329,7 +339,13 @@ class SajHs3Device extends Device {
     this._assertWritable();
     const min = Math.round(Number(minSoc));
     const max = Math.round(Number(maxSoc));
-    if (!(min >= 0 && min <= 100 && max >= 0 && max <= 100)) throw new Error(this.homey.__('errors.soc_range'));
+    const [minLo, minHi] = SAJ.SOC_LIMITS.minSoc;
+    const [maxLo, maxHi] = SAJ.SOC_LIMITS.maxSoc;
+    if (!(min >= minLo && min <= minHi && max >= maxLo && max <= maxHi)) {
+      throw new Error(this.homey.__('errors.soc_range', {
+        minLo, minHi, maxLo, maxHi,
+      }));
+    }
     if (!(max > min + 5)) throw new Error(this.homey.__('errors.soc_gap'));
 
     await this._withConnection(async () => {

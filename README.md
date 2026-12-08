@@ -22,6 +22,7 @@ The register map is based on [stanus74/home-assistant-saj-h2-modbus](https://git
 | Battery state | derived | charging / discharging / idle (±50 W) |
 | Operating mode | 0x3647 | Self-use / Time-of-use / Backup / Passive |
 | Min / max SOC | 0x3644 / 0x3646 | |
+| Battery voltage and current | 0x4069 / 0x406A | Measured by the inverter, not the BMS. Current follows the power sign (+ charging) |
 | Battery and inverter temperature | 0x406E / 0x4010 | |
 | Charged / discharged total | 0x40CD / 0x40D5 | Used by Homey Energy |
 | Inverter status and fault alarm | 0x4004–0x400A | Fault codes decoded |
@@ -39,7 +40,9 @@ The cards use SAJ's passive mode (0x3647 = 3, 0x3636 = 2/1/0). Power is written 
 
 Tested on an HS3: with only the battery limit set, discharge ramped up past 5.8 kW. With the grid limit also set to the same value, it held steady at the requested ~2 kW. Charging from the grid is assumed to work the same way via 0x3637 but has not been verified.
 
-*Pause* and *Release control* reset both grid limits to 100 %, so they never throttle other modes or Tibber. *Release control* restores the operating mode that was active before the app entered passive mode.
+*Pause* and *Release control* reset both grid limits to 100 %, so they never throttle other modes or Tibber. *Release control* always sets the operating mode to **self-use**, like the Home Assistant integration since v3.1.4. Restoring an earlier mode could bring back an old charge schedule, for example Tibber's Time-of-use mode.
+
+Note: if a charge or discharge schedule is enabled on the inverter (0x3604/0x3605), the inverter can follow it regardless of the operating mode.
 
 After every write the registers are read back. If a value didn't stick, the flow card fails with an error.
 

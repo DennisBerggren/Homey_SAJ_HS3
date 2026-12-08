@@ -3,7 +3,7 @@
     "host_required": "Enter the IP address.",
     "write_disabled": "Writing is disabled. Set Access to \"Read and write\" in the device settings.",
     "unknown_mode": "Unknown mode: __mode__",
-    "soc_range": "SOC limits must be between 0 and 100 %.",
+    "soc_range": "Min SOC must be between __minLo__ and __minHi__ % and max SOC between __maxLo__ and __maxHi__ %.",
     "soc_gap": "Max SOC must be at least 6 percentage points higher than min SOC.",
     "soc_offgrid": "Min SOC must be higher than the off-grid limit (__limit__ %) + 5.",
     "verify_failed": "The inverter did not keep the setting (__details__). If Tibber Smart control or another system controls the battery, it may override this app.",
